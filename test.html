@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Restaurant Test Page</title>
+  <script src="https://js.stripe.com/v3/"></script>
+  <style>
+    body { font-family: sans-serif; display: flex; justify-content: center; align-items: flex-start; gap: 50px; padding-top: 50px; }
+    .container { border: 1px solid #ccc; border-radius: 8px; padding: 20px; width: 400px; }
+    h2 { margin-top: 0; }
+    #menu-list { list-style: none; padding: 0; }
+    #menu-list li { border-bottom: 1px solid #eee; padding: 8px 0; }
+    button { padding: 12px 20px; font-size: 16px; cursor: pointer; border-radius: 5px; border: none; background-color: #6772e5; color: white; width: 100%; margin-top: 10px;}
+    button:disabled { background-color: #a9b3d1; }
+    #payment-status { margin-top: 20px; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h2>Menu</h2>
+    <ul id="menu-list">
+      <li>Loading menu...</li>
+    </ul>
+  </div>
+
+  <div class="container">
+    <h2>Test Payment</h2>
+    <p>Click the button to test an order for the first menu item.</p>
+    <button id="pay-button">Pay Now (Test)</button>
+    <div id="payment-status"></div>
+  </div>
+
+  <script>
+    // Initialize Stripe with your PUBLISHABLE key
+    const stripe = Stripe('pk_test_51SChyaAbLDo66QS1o3KFxHusO972LDNp9pnUP0UTCAya2ipRrUfyYdfMjP1ds9MWMkcQSK80ceMnVSyOtjrmj9Ld00WlQHTUGw');
+    const payButton = document.getElementById('pay-button');
+    const paymentStatus = document.getElementById('payment-status');
+    const menuList = document.getElementById('menu-list');
+
+    // --- NEW: Function to fetch and display the menu ---
+    async function fetchAndDisplayMenu() {
+      try {
+        const response = await fetch('http://localhost:5000/api/menu');
+        if (!response.ok) {
+          throw new Error(`Server responded with ${response.status}`);
+        }
+        const menuItems = await response.json();
+
+        // Clear the "Loading..." message
+        menuList.innerHTML = '';
+
+        if (menuItems.length === 0) {
+            menuList.innerHTML = '<li>No menu items found. Add some to the database.</li>';
+            return;
+        }
+
+        // Create and add a list item for each menu item
+        menuItems.forEach(item => {
+          const li = document.createElement('li');
+          li.textContent = `${item.name} - ₹${item.price}`;
+          menuList.appendChild(li);
+        });
+
+      } catch (e) {
+        menuList.innerHTML = `<li>Error loading menu: ${e.message}</li>`;
+      }
+    }
+
+    // Fetch the menu as soon as the page loads
+    window.onload = fetchAndDisplayMenu;
+
+
+    // --- EXISTING: Payment button logic (no changes needed) ---
+    payButton.addEventListener('click', async () => {
+      paymentStatus.textContent = 'Processing...';
+      payButton.disabled = true;
+
+      const orderDetails = { items: [{ menuItemId: 1, quantity: 1 }] };
+
+      try {
+        const response = await fetch('http://localhost:5000/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(orderDetails)
+        });
+
+        if (!response.ok) {
+          throw new Error(`Server responded with ${response.status}`);
+        }
+        const { clientSecret, error: backendError } = await response.json();
+        if (backendError) { throw new Error(backendError.message); }
+
+        const { paymentIntent, error: stripeError } = await stripe.confirmCardPayment(clientSecret, {
+            payment_method: 'pm_card_visa',
+        });
+        if (stripeError) { throw new Error(stripeError.message); }
+
+        if (paymentIntent.status === 'succeeded') {
+          paymentStatus.textContent = 'Payment successful! (Test)';
+        }
+
+      } catch (e) {
+        console.error('An error occurred:', e);
+        paymentStatus.textContent = e.message;
+        payButton.disabled = false;
+      }
+    });
+  </script>
+
+</body>
+</html>
+
+
